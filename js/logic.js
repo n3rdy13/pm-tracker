@@ -237,3 +237,31 @@ export function retailersFromRows(rows, tab) {
   }
   return [...out.values()];
 }
+
+// ---------- iPhone Shortcut lookup ----------
+// Added to every backup so the "PM Lookup" Shortcut can answer without opening the app.
+// lookup: retailer id -> { last: 'YYYY-MM-DD' or '', text: ready-to-show summary }; names: "Name — City · #id" lines for searching by name.
+export function latestVisit(r) {
+  if (!r.visits || !r.visits.length) return null;
+  return r.visits.reduce((best, v) =>
+    (v.date > best.date || (v.date === best.date && (v.at || '') > (best.at || '')) ? v : best), r.visits[0]);
+}
+export function buildLookup(retailers, today = todayStr(), soonDays = 30) {
+  const lookup = {}, names = [];
+  for (const r of Object.values(retailers)) {
+    const s = computeStatus(r, today, soonDays), v = latestVisit(r);
+    const label = `${r.name || 'Retailer'} — ${r.city || '?'} · #${r.id}`;
+    const lines = [
+      `${r.name || 'Retailer'} (#${r.id})${r.archived ? ' [archived]' : ''}`,
+      [r.address, r.city].filter(Boolean).join(', '),
+      s.last ? `Last PM: ${fmtDate(s.last)}` : 'Last PM: none recorded',
+    ];
+    if (s.due) lines.push(`Next due: ${fmtDate(s.due)}`);
+    if (v && v.note) lines.push(`PM note: ${v.note}`);
+    if (r.notes) lines.push(`Notes: ${r.notes}`);
+    lookup[r.id] = { last: s.last || '', text: lines.join('\n') };
+    names.push(label);
+  }
+  names.sort((a, b) => a.localeCompare(b));
+  return { lookup, names };
+}
