@@ -3,11 +3,14 @@ import SwiftUI
 struct RetailerDetailView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let id: String
 
     @State private var notes = ""
     @State private var loadedNotes = false
+    @State private var notesSave: Task<Void, Never>?
     @State private var markingDone = false
+    @State private var confirmSecondVisit = false
     @State private var fixingLocation = false
     @State private var editing = false
     @State private var confirmArchive = false
@@ -50,7 +53,9 @@ struct RetailerDetailView: View {
             }
 
             Section {
-                Button { markingDone = true } label: { Label("Mark done", systemImage: "checkmark.circle.fill") }
+                Button {
+                    if store.doneToday(r) { confirmSecondVisit = true } else { markingDone = true }
+                } label: { Label("Mark done", systemImage: "checkmark.circle.fill") }
                 Button { store.open(store.directionsURL(r)) } label: { Label("Navigate in Google Maps", systemImage: "car.fill") }
                 Button { store.toggleRoute(r.id) } label: {
                     Label(store.inRoute(r.id) ? "Remove from route" : "Add to route", systemImage: store.inRoute(r.id) ? "minus.circle" : "plus.circle")
@@ -93,7 +98,23 @@ struct RetailerDetailView: View {
         .onAppear {
             if !loadedNotes { notes = r.notes; loadedNotes = true }
         }
-        .onDisappear { store.setNotes(id, notes) }
+        .onDisappear { saveNotesNow() }
+        // Save notes as you type (after a short pause) and when the app leaves the screen,
+        // so they survive iOS closing the app while you're in Google Maps.
+        .onChange(of: notes) { _, value in
+            guard loadedNotes else { return }
+            notesSave?.cancel()
+            notesSave = Task {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if !Task.isCancelled { store.setNotes(id, value) }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { saveNotesNow() }
+        }
+        .confirmationDialog("\(r.name) is already marked done today. Add another visit?", isPresented: $confirmSecondVisit, titleVisibility: .visible) {
+            Button("Add another visit") { markingDone = true }
+        }
         .sheet(isPresented: $markingDone) { MarkDoneSheet(id: id) }
         .sheet(isPresented: $fixingLocation) { FixLocationSheet(id: id) }
         .sheet(isPresented: $editing) { EditRetailerSheet(retailer: r) }
@@ -106,6 +127,14 @@ struct RetailerDetailView: View {
                 visitToDelete = nil
             }
         }
+    }
+}
+
+extension RetailerDetailView {
+    fileprivate func saveNotesNow() {
+        notesSave?.cancel()
+        guard loadedNotes else { return }
+        store.setNotes(id, notes)
     }
 }
 

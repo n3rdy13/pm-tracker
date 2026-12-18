@@ -242,6 +242,29 @@ struct Backup: Codable {
     var appVersion: String?
     var exportedAt: String?
     var state: AppState
+    // Read by the PM Lookup Shortcut. Restoring only reads `state`.
+    var lookup: [String: LookupEntry]?
+    var names: [String]?
+
+    enum CodingKeys: String, CodingKey { case type, version, appVersion, exportedAt, state, lookup, names }
+
+    init(appVersion: String?, exportedAt: String?, state: AppState) {
+        self.appVersion = appVersion
+        self.exportedAt = exportedAt
+        self.state = state
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = c.value(.type, "pm-tracker-backup")
+        version = c.value(.version, 1)
+        appVersion = c.optional(.appVersion, String.self)
+        exportedAt = c.optional(.exportedAt, String.self)
+        state = try c.decode(AppState.self, forKey: .state)
+        // Never let the Shortcut data block a restore.
+        lookup = c.optional(.lookup, [String: LookupEntry].self)
+        names = c.optional(.names, [String].self)
+    }
 }
 
 struct RetailerList: Decodable {

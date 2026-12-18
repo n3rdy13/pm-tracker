@@ -29,7 +29,7 @@ enum ImportError: LocalizedError {
 @MainActor
 final class Store: ObservableObject {
     static let shared = Store()
-    static let appVersion = "2.0.1"
+    static let appVersion = "2.0.2"
 
     @Published private(set) var state = AppState()
     @Published private(set) var here: Coord?
@@ -39,16 +39,37 @@ final class Store: ObservableObject {
     @Published var toast: Toast?
     @Published var pendingBackup: Backup?
     @Published var alertMessage: String?
+    @Published var alertTitle = "Import problem"
 
     private let fileURL: URL
     private var reminderTask: Task<Void, Never>?
+    /// Set when the saved file exists but couldn't be opened, so an empty app never writes over it.
+    private var blockSaves = false
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("pm-tracker-state.json")
-        if let data = try? Data(contentsOf: fileURL), let saved = try? JSONDecoder().decode(AppState.self, from: data) {
-            state = saved
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            // Usually the phone is still locked after a restart. Don't touch the file; it opens next time.
+            blockSaves = true
+            alertTitle = "Couldn't open your data"
+            alertMessage = "PM Tracker couldn't open its saved data (\(error.localizedDescription)). Nothing was changed. Close the app fully and open it again."
+            return
+        }
+        do {
+            state = try JSONDecoder().decode(AppState.self, from: data)
+        } catch {
+            // Keep the unreadable file so it can be recovered, then start empty.
+            let stamp = ISO.now().replacingOccurrences(of: ":", with: "-")
+            let keep = dir.appendingPathComponent("pm-tracker-state-unreadable-\(stamp).json")
+            try? FileManager.default.copyItem(at: fileURL, to: keep)
+            alertTitle = "Couldn't read your data"
+            alertMessage = "PM Tracker's saved data couldn't be read, so the app started empty. A copy was kept on the phone. Restore your latest backup from More › Restore backup."
         }
     }
 
@@ -56,6 +77,10 @@ final class Store: ObservableObject {
 
     private func commit(changed: Bool = true) {
         if changed { state.meta.changesSinceBackup += 1 }
+        if blockSaves {
+            show("Not saved: PM Tracker couldn't open its data. Close the app fully and open it again.")
+            return
+        }
         do {
             let data = try JSONEncoder().encode(state)
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -207,7 +232,7 @@ final class Store: ObservableObject {
     func updateDetails(_ id: String, name: String, address: String, city: String, tab: String) {
         guard var r = state.retailers[id] else { return }
         let city = city.uppercased()
-        let moved = address != r.address || city != r.city
+        let moved = addressChanged(address: r.address, city: r.city, newAddress: address, newCity: city)
         r.name = name.isEmpty ? r.name : name
         r.address = address
         r.city = city
@@ -362,7 +387,11 @@ final class Store: ObservableObject {
     // MARK: Backup / import
 
     func backupData() throws -> Data {
-        let b = Backup(appVersion: Store.appVersion, exportedAt: ISO.now(), state: state)
+        var b = Backup(appVersion: Store.appVersion, exportedAt: ISO.now(), state: state)
+        // Lets the PM Lookup Shortcut read a store's last PM straight from the backup file.
+        let l = buildLookup(state.retailers, today: today, soonDays: state.settings.soonDays)
+        b.lookup = l.lookup
+        b.names = l.names
         return try JSONEncoder().encode(b)
     }
 
@@ -410,6 +439,7 @@ final class Store: ObservableObject {
                 show("Imported: \(r.added) new, \(r.updated) updated")
             }
         } catch {
+            alertTitle = "Import problem"
             alertMessage = "Couldn't import \"\(url.lastPathComponent)\".\n\n\(describe(error))"
         }
     }
@@ -434,6 +464,7 @@ final class Store: ObservableObject {
                 self?.show("Backup saved")
             }
         } catch {
+            alertTitle = "Backup problem"
             alertMessage = "Couldn't make a backup.\n\n\(describe(error))"
         }
     }
@@ -469,9 +500,11 @@ final class Store: ObservableObject {
         var added = 0, updated = 0
         for inc in list where !inc.id.isEmpty {
             if var cur = state.retailers[inc.id] {
-                let moved = inc.address != cur.address || inc.city.uppercased() != cur.city
+                // Blank fields in the list and capital-letter differences don't count as a move.
+                let moved = addressChanged(address: cur.address, city: cur.city, newAddress: inc.address, newCity: inc.city)
                 let better = inc.coord != nil && inc.geoKind == .exact && cur.hasWeakLocation && cur.geoKind != .manual
-                guard inc.name != cur.name || moved || better else { continue }
+                let renamed = !inc.name.isEmpty && inc.name != cur.name
+                guard renamed || moved || better else { continue }
                 cur.name = inc.name.isEmpty ? cur.name : inc.name
                 cur.address = inc.address.isEmpty ? cur.address : inc.address
                 cur.city = inc.city.isEmpty ? cur.city : inc.city.uppercased()
@@ -516,6 +549,12 @@ final class Store: ObservableObject {
         let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) ?? false
         await applyReminders()
         return ok
+    }
+
+    /// Updates the badge and notifications right away. Siri commands call this, because the app may stop before a delayed update runs.
+    func refreshRemindersNow() async {
+        reminderTask?.cancel()
+        await applyReminders()
     }
 
     func scheduleReminders() {

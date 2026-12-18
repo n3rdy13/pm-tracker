@@ -22,6 +22,8 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
     private var waiting: [CheckedContinuation<CLLocation, Error>] = []
     private var authWaiting: [CheckedContinuation<Void, Never>] = []
     private var generation = 0
+    /// Oldest cached fix used when a fresh one doesn't arrive. Kept short so Siri never acts on where you were a while ago.
+    private let fallbackMaxAge: TimeInterval = 120
 
     override init() {
         let m = CLLocationManager()
@@ -88,7 +90,7 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                     guard gen == self.generation, !self.waiting.isEmpty else { return }
-                    if let cached = self.manager.location, -cached.timestamp.timeIntervalSinceNow < 600 {
+                    if let cached = self.manager.location, -cached.timestamp.timeIntervalSinceNow < self.fallbackMaxAge {
                         self.finish(.success(cached))
                     } else {
                         self.finish(.failure(LocationError.unavailable))
@@ -118,7 +120,7 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         let denied = (error as? CLError)?.code == .denied
         Task { @MainActor in
-            if let cached = self.manager.location, -cached.timestamp.timeIntervalSinceNow < 600, !denied {
+            if let cached = self.manager.location, -cached.timestamp.timeIntervalSinceNow < self.fallbackMaxAge, !denied {
                 self.finish(.success(cached))
             } else {
                 self.finish(.failure(denied ? LocationError.denied : LocationError.unavailable))

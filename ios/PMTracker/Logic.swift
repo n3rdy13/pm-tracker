@@ -347,3 +347,50 @@ func digitsFromSpeech(_ text: String) -> String {
 func spacedDigits(_ s: String) -> String {
     s.map(String.init).joined(separator: " ")
 }
+
+// MARK: - Address changes (imports and edits)
+
+private func sameText(_ a: String, _ b: String) -> Bool {
+    a.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b.trimmingCharacters(in: .whitespaces)) == .orderedSame
+}
+
+/// True only when a new address or city really differs from the old one. A blank new value means
+/// "not given", and capital letters don't count, so neither one wipes a good map location.
+func addressChanged(address: String, city: String, newAddress: String, newCity: String) -> Bool {
+    let a = newAddress.trimmingCharacters(in: .whitespaces), c = newCity.trimmingCharacters(in: .whitespaces)
+    return (!a.isEmpty && !sameText(a, address)) || (!c.isEmpty && !sameText(c, city))
+}
+
+// MARK: - Shortcut lookup (same output as the web app's buildLookup)
+
+/// One retailer's summary for the PM Lookup Shortcut.
+struct LookupEntry: Codable, Equatable {
+    var last: String
+    var text: String
+}
+
+/// The visit with the latest date. Same-day ties go to the one saved later.
+func latestVisit(_ r: Retailer) -> Visit? {
+    r.visits.max { a, b in a.date != b.date ? a.date < b.date : (a.at ?? "") < (b.at ?? "") }
+}
+
+/// `lookup`: retailer id -> last PM date and a ready-to-show summary. `names`: "Name — City · #id" lines, sorted.
+func buildLookup(_ retailers: [String: Retailer], today: String, soonDays: Int) -> (lookup: [String: LookupEntry], names: [String]) {
+    var lookup: [String: LookupEntry] = [:], names: [String] = []
+    for r in retailers.values {
+        let s = computeStatus(r, today: today, soonDays: soonDays)
+        let name = r.name.isEmpty ? "Retailer" : r.name
+        var lines = [
+            "\(name) (#\(r.id))\(r.archived ? " [archived]" : "")",
+            [r.address, r.city].filter { !$0.isEmpty }.joined(separator: ", "),
+            s.last.map { "Last PM: \(Day.pretty($0))" } ?? "Last PM: none recorded",
+        ]
+        if let due = s.due { lines.append("Next due: \(Day.pretty(due))") }
+        if let v = latestVisit(r), !v.note.isEmpty { lines.append("PM note: \(v.note)") }
+        if !r.notes.isEmpty { lines.append("Notes: \(r.notes)") }
+        lookup[r.id] = LookupEntry(last: s.last ?? "", text: lines.joined(separator: "\n"))
+        names.append("\(name) — \(r.city.isEmpty ? "?" : r.city) · #\(r.id)")
+    }
+    names.sort { $0.localizedCompare($1) == .orderedAscending }
+    return (lookup, names)
+}

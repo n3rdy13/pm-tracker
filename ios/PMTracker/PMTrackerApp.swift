@@ -40,7 +40,7 @@ struct RootView: View {
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }
         }
         .overlay { ToastOverlay() }
-        .alert("Import problem", isPresented: Binding(get: { store.alertMessage != nil }, set: { if !$0 { store.alertMessage = nil } })) {
+        .alert(store.alertTitle, isPresented: Binding(get: { store.alertMessage != nil }, set: { if !$0 { store.alertMessage = nil } })) {
             Button("OK", role: .cancel) { store.alertMessage = nil }
         } message: {
             Text(store.alertMessage ?? "")

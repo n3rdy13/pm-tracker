@@ -24,10 +24,15 @@ enum IntentHelp {
     }
 
     static func here() async throws -> Coord {
+        Coord(try await fix())
+    }
+
+    /// Your location with its accuracy and time, for steps that need to trust it.
+    static func fix() async throws -> CLLocation {
         do {
             let l = try await LocationProvider.shared.current(maxAge: 30, timeout: 10)
             Store.shared.setHere(l)
-            return Coord(l)
+            return l
         } catch LocationError.denied {
             throw PMIntentError.message("PM Tracker can't use your location. In Settings, open PM Tracker, tap Location, and choose Always.")
         } catch {
@@ -151,7 +156,8 @@ struct MarkThisStoreDoneIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try IntentHelp.requireData()
         let store = Store.shared
-        let here = try await IntentHelp.here()
+        let fix = try await IntentHelp.fix()
+        let here = Coord(fix)
         guard let near = store.nearest(to: here), let d = near.d else {
             throw PMIntentError.message("None of your stores have a location yet, so I can't tell which one you're at. Say \"Mark a retailer done\" instead.")
         }
@@ -165,10 +171,19 @@ struct MarkThisStoreDoneIntent: AppIntent {
             let ask = "The closest store is \(IntentHelp.place(r)), retailer number \(spacedDigits(r.id)), \(milesSpoken(d)). Mark it done?"
             try await requestConfirmation(result: .result(dialog: "\(ask)"))
         }
-        let saveLocation = r.hasWeakLocation
+        // Save your spot as the store's location only when you're clearly standing at it:
+        // close to the store, a GPS reading from the last minute, and accurate to about 50 m.
+        let fresh = -fix.timestamp.timeIntervalSinceNow <= 60
+        let accurate = fix.horizontalAccuracy >= 0 && fix.horizontalAccuracy <= 50
+        let saveLocation = r.hasWeakLocation && d <= 0.3 && fresh && accurate
         store.markDone(r.id, location: saveLocation ? here : nil)
+        await store.refreshRemindersNow()
         var msg = "Marked \(r.name) done. Next PM is due \(Day.spoken(store.nextDue(r.id)))."
-        if saveLocation { msg += " I also saved where you are as its location." }
+        if saveLocation {
+            msg += " I also saved where you are as its location."
+        } else if r.hasWeakLocation {
+            msg += " Its map location is still approximate. You can fix it in the app when you're at the store."
+        }
         return .result(dialog: "\(msg)")
     }
 }
@@ -198,6 +213,9 @@ struct MarkRetailerDoneIntent: AppIntent {
                 : "I couldn't find retailer \(spacedDigits(heard)). What's the retailer number?"
             throw $retailerNumber.needsValueError(IntentDialog("\(ask)"))
         }
+        if r.archived {
+            throw PMIntentError.message("\(r.name), retailer number \(spacedDigits(r.id)), is archived. Restore it in the app first if it's open again.")
+        }
         if store.doneToday(r) {
             let msg = "\(r.name), retailer number \(spacedDigits(r.id)), is already marked done today."
             return .result(dialog: "\(msg)")
@@ -205,6 +223,7 @@ struct MarkRetailerDoneIntent: AppIntent {
         let ask = "Mark \(IntentHelp.place(r)) done?"
         try await requestConfirmation(result: .result(dialog: "\(ask)"))
         store.markDone(r.id)
+        await store.refreshRemindersNow()
         var msg = "Marked \(r.name) done. Next PM is due \(Day.spoken(store.nextDue(r.id)))."
         if r.hasWeakLocation { msg += " Its map location is only approximate. If you're there, you can fix it in the app." }
         return .result(dialog: "\(msg)")

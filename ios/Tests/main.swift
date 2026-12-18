@@ -110,5 +110,41 @@ check(digitsFromSpeech("12,345") == "12345", "formatted number")
 check(digitsFromSpeech("Retailer 1 2 3 for 5") == "12345", "mixed words and digits")
 check(parseCoords("https://www.google.com/maps/@37.2089,-93.2923,15z") == Coord(lat: 37.2089, lng: -93.2923), "coords from a Maps link")
 
+// 7. Address changes: blanks and capital letters don't count as a move (keeps exact map locations on import).
+check(!addressChanged(address: "100 MAIN ST", city: "OZARK", newAddress: "100 Main St", newCity: "ozark"), "capital letters aren't a move")
+check(!addressChanged(address: "100 MAIN ST", city: "OZARK", newAddress: "", newCity: ""), "blank address and city aren't a move")
+check(!addressChanged(address: "100 MAIN ST", city: "OZARK", newAddress: " 100 MAIN ST ", newCity: "OZARK"), "extra spaces aren't a move")
+check(addressChanged(address: "100 MAIN ST", city: "OZARK", newAddress: "200 ELM ST", newCity: ""), "new street is a move")
+check(addressChanged(address: "100 MAIN ST", city: "OZARK", newAddress: "", newCity: "NIXA"), "new town is a move")
+
+// 8. Shortcut lookup in backups (same shape as the web app's).
+var lk = Retailer(id: "123", name: "CASEY'S", address: "100 MAIN ST", city: "OZARK", tab: "600")
+lk.notes = "gate 1234"
+lk.visits = [Visit(id: "a", date: "2026-11-01", note: "old", at: "2026-11-01T10:00:00Z"),
+             Visit(id: "b", date: "2026-11-01", note: "replaced printer", at: "2026-11-01T15:00:00Z"),
+             Visit(id: "c", date: "2026-05-01", note: "older", at: nil)]
+var lk2 = Retailer(id: "9", name: "", address: "", city: "", tab: "")
+lk2.archived = true
+let built = buildLookup(["123": lk, "9": lk2], today: "2026-11-22", soonDays: 30)
+check(built.lookup["123"]?.last == "2026-11-01", "lookup: last PM date")
+let lkText = built.lookup["123"]?.text ?? ""
+check(lkText.hasPrefix("CASEY'S (#123)\n100 MAIN ST, OZARK\nLast PM: ") && lkText.contains("Next due: ")
+      && lkText.contains("PM note: replaced printer") && lkText.hasSuffix("Notes: gate 1234"), "lookup: summary text\n\(lkText)")
+check(built.lookup["9"]?.last == "" && (built.lookup["9"]?.text ?? "").hasPrefix("Retailer (#9) [archived]\n\nLast PM: none recorded"), "lookup: never visited, archived, no name")
+check(built.names == ["CASEY'S — OZARK · #123", "Retailer — ? · #9"], "lookup: names list \(built.names)")
+do {
+    var bk = Backup(appVersion: "test", exportedAt: nil, state: AppState())
+    bk.lookup = built.lookup
+    bk.names = built.names
+    let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(bk)) as? [String: Any]
+    check(json?["lookup"] != nil && json?["names"] != nil && json?["state"] != nil, "backup file has lookup, names and state")
+    // A backup with odd Shortcut data still restores.
+    let odd = #"{"type":"pm-tracker-backup","state":{"retailers":{}},"lookup":"oops","names":5}"#
+    let decoded = try JSONDecoder().decode(Backup.self, from: Data(odd.utf8))
+    check(decoded.lookup == nil && decoded.state.retailers.isEmpty, "bad Shortcut data doesn't block a restore")
+} catch {
+    check(false, "backup with lookup: \(error)")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)
