@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION on every release.
-const VERSION = 'pm-tracker-v1.0.0';
+const VERSION = 'pm-tracker-v1.1.0';
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/db.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/xlsx.full.min.js',

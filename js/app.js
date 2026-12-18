@@ -4,10 +4,10 @@ import { loadState, saveState, emptyState, requestPersistence } from './db.js';
 const {
   todayStr, addMonths, daysBetween, fmtDate, STATUS, computeStatus, needsVisit, haversineMi, ROAD_FACTOR, hasCoords,
   sortByImportance, optimizeOrder, autoPick, splitLegs, googleWebUrl, googleAppUrl, googleSingleUrl, mapsQuery,
-  buildIcs, retailersFromRows, lastVisit,
+  buildIcs, retailersFromRows, lastVisit, buildLookup,
 } = L0;
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 const PAGE = 150;
 
 let S = null;                 // app state (persisted)
@@ -585,7 +585,9 @@ async function deliverFile(blob, filename, { preferShare = true } = {}) {
   return true;
 }
 async function exportBackup() {
-  const payload = { type: 'pm-tracker-backup', version: 1, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), state: S };
+  // `lookup` and `names` are read by the PM Lookup Shortcut; restore only reads `state`, so older apps ignore them.
+  const { lookup, names } = buildLookup(S.retailers, today(), S.settings.soonDays);
+  const payload = { type: 'pm-tracker-backup', version: 1, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), state: S, lookup, names };
   const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
   const ok = await deliverFile(blob, `pm-tracker-backup-${today()}.json`);
   if (!ok) return;
