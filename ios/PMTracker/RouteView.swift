@@ -86,7 +86,7 @@ struct RouteView: View {
     @ViewBuilder
     private var routeSections: some View {
         let stops = store.routeStops
-        let doneCount = stops.filter { store.doneToday($0) }.count
+        let doneCount = stops.filter { store.doneOnRoute($0) }.count
 
         Section {
             routeMap(stops)
@@ -94,11 +94,11 @@ struct RouteView: View {
                 .listRowInsets(EdgeInsets())
             VStack(alignment: .leading, spacing: 4) {
                 (Text("\(stops.count) stop\(stops.count == 1 ? "" : "s")").bold()
-                    + Text(verbatim: (store.routeMiles.map { " · about \(Int($0.rounded())) road miles (estimate)" } ?? "") + (doneCount > 0 ? " · \(doneCount) done today" : "")))
+                    + Text(verbatim: (store.routeMiles.map { " · about \(Int($0.rounded())) road miles (estimate)" } ?? "") + (doneCount > 0 ? " · \(doneCount) done" : "")))
                     .font(.subheadline)
             }
             Button {
-                if let url = store.routeURL() { store.open(url) } else { store.show("Every stop is done for today") }
+                if let url = store.routeURL() { store.open(url) } else { store.show("Every stop on this route is done") }
             } label: {
                 Label("Start in Google Maps", systemImage: "car.fill").frame(maxWidth: .infinity)
             }
@@ -120,7 +120,7 @@ struct RouteView: View {
                 Label("Re-optimize from my location", systemImage: "arrow.triangle.swap")
             }
         } footer: {
-            Text("Google Maps starts from wherever you are and skips stops already marked done today.")
+            Text("Google Maps starts from wherever you are and skips stops you've done since the route was built.")
         }
 
         Section("Stops") {
@@ -129,7 +129,7 @@ struct RouteView: View {
                     NavigationLink(value: r.id) {
                         RetailerRow(item: Item(r: r, s: store.status(r), d: nil), number: index + 1, showRouteButton: false)
                     }
-                    if !store.doneToday(r) {
+                    if !store.doneOnRoute(r) {
                         Button { markDone = IDBox(id: r.id) } label: {
                             Image(systemName: "checkmark.circle").font(.title2)
                         }
@@ -150,7 +150,7 @@ struct RouteView: View {
         if let s = store.state.route.start { line.append(s.cl) }
         for (i, r) in stops.enumerated() {
             guard let c = r.coord else { continue }
-            pins.append(RoutePin(id: r.id, number: i + 1, coordinate: c.cl, done: store.doneToday(r)))
+            pins.append(RoutePin(id: r.id, number: i + 1, coordinate: c.cl, done: store.doneOnRoute(r)))
             line.append(c.cl)
         }
         if let e = store.endPoint { line.append(e.cl) }

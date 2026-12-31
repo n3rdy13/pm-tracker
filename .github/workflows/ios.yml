@@ -2,7 +2,7 @@ name: Build iOS App
 
 on:
   push:
-    branches: [main, ios-app]
+    branches: [main, ios-app, carplay-widget]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
@@ -26,13 +26,29 @@ jobs:
 
       - name: Check app logic (backup import, dates, routes, links)
         run: |
-          xcrun -sdk macosx swiftc -O -o /tmp/pmcheck PMTracker/Models.swift PMTracker/Logic.swift Tests/main.swift
+          xcrun -sdk macosx swiftc -O -o /tmp/pmcheck PMTracker/Models.swift PMTracker/Logic.swift Shared/WidgetSnapshot.swift Tests/main.swift
           /tmp/pmcheck
 
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           xcodegen generate
+
+      - name: Test the widget and saved data in the simulator
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/pm-shots
+          SIM=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcodebuild test -project PMTracker.xcodeproj -scheme PMTracker \
+            -destination "id=$SIM" -derivedDataPath build-sim 2>&1 | tee test.log \
+            | grep -E "error:|Test Case.*(passed|failed)|TEST (SUCCEEDED|FAILED)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: widget-pictures
+          path: /tmp/pm-shots
+          if-no-files-found: ignore
 
       # Unsigned on purpose: sign it on your phone (ESign, Feather, etc.) or with Sideloadly using your developer certificate.
       - name: Build unsigned IPA
@@ -46,6 +62,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|will never)|BUILD (SUCCEEDED|FAILED)" || true
           test -d build/Build/Products/Release-iphoneos/PMTracker.app || { grep -E "error:" build.log | head -50; exit 1; }
           mkdir -p Payload
@@ -59,12 +76,15 @@ jobs:
 
       # Keeps one always-current download link:
       # https://github.com/<you>/pm-tracker/releases/download/ios-latest/PMTracker-unsigned.ipa
-      - name: Publish to the ios-latest release
+      - name: Publish to the release
         env:
           GH_TOKEN: ${{ github.token }}
+          # Test builds get their own link, so ios-latest stays as it is.
+          TAG: ${{ github.ref_name == 'carplay-widget' && 'ios-widget-test' || 'ios-latest' }}
         run: |
-          gh release delete ios-latest --yes --cleanup-tag || true
-          gh release create ios-latest PMTracker-unsigned.ipa \
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" PMTracker-unsigned.ipa \
+            --latest=false \
             --target "$GITHUB_SHA" \
-            --title "PM Tracker for iPhone (latest build)" \
+            --title "PM Tracker for iPhone ($TAG)" \
             --notes "Unsigned IPA built from ${GITHUB_SHA::7} on branch ${GITHUB_REF_NAME}. Sign it with your developer certificate (ESign, Feather, Sideloadly, etc.) and install."

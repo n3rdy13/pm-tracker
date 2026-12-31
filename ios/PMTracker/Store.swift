@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import UserNotifications
+import WidgetKit
 
 struct Toast: Identifiable {
     let id = UUID()
@@ -29,7 +30,7 @@ enum ImportError: LocalizedError {
 @MainActor
 final class Store: ObservableObject {
     static let shared = Store()
-    static let appVersion = "2.0.2"
+    static let appVersion = "2.1.0"
 
     @Published private(set) var state = AppState()
     @Published private(set) var here: Coord?
@@ -84,10 +85,20 @@ final class Store: ObservableObject {
         do {
             let data = try JSONEncoder().encode(state)
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            updateWidget()
         } catch {
             show("Couldn't save: \(error.localizedDescription)")
         }
         scheduleReminders()
+    }
+
+    /// Gives the widget a copy of the next stop. Never writes to the saved PM data.
+    func updateWidget() {
+        guard !blockSaves, SharedGroup.isAvailable else { return }
+        let snapshot = WidgetSnapshot(state: state, today: today)
+        guard SharedGroup.snapshot != snapshot else { return }
+        SharedGroup.snapshot = snapshot
+        WidgetCenter.shared.reloadTimelines(ofKind: "pm.nextStop")
     }
 
     func show(_ message: String, undo: (() -> Void)? = nil) {
@@ -269,6 +280,8 @@ final class Store: ObservableObject {
     // MARK: Route (at most 9 stops — one Google Maps route)
 
     var routeStops: [Retailer] { state.route.stops.compactMap { state.retailers[$0] } }
+    /// Finished on this route: visited since the route was built.
+    func doneOnRoute(_ r: Retailer) -> Bool { visited(r, since: routeStartDay(state.route, today: today)) }
     func inRoute(_ id: String) -> Bool { state.route.stops.contains(id) }
 
     func toggleRoute(_ id: String) {
@@ -278,6 +291,10 @@ final class Store: ObservableObject {
             show("Route is full. Google Maps takes up to \(maxRouteStops) stops.")
             return
         } else {
+            if state.route.stops.isEmpty {
+                state.route.builtAt = ISO.now()     // a new route made by hand
+                state.route.start = nil
+            }
             state.route.stops.append(id)
             show("Added to route (\(state.route.stops.count) of \(maxRouteStops))")
         }
@@ -319,7 +336,8 @@ final class Store: ObservableObject {
         let without = stops.filter { $0.coord == nil }
         let order = optimizeOrder(withCoords.compactMap(\.coord), start: start, end: endPoint)
         state.route.stops = order.map { withCoords[$0].id } + without.map(\.id)
-        state.route.builtAt = ISO.now()
+        // Keep the original build date, or stops finished yesterday would come back.
+        if state.route.builtAt == nil { state.route.builtAt = ISO.now() }
         commit(changed: false)
     }
 
@@ -331,13 +349,14 @@ final class Store: ObservableObject {
         let picked = autoPick(candidates, start: start, count: n)
         guard !picked.isEmpty else { return [] }
         state.route.stops = picked.map(\.r.id)
+        state.route.builtAt = ISO.now()
         state.settings.routeStops = n
         optimizeRoute(start: start)
         return routeStops
     }
 
     func routeSequence(remainingOnly: Bool) -> [RouteStop] {
-        var list = routeStops.filter { !remainingOnly || !doneToday($0) }.map { RouteStop.retailer($0) }
+        var list = routeStops.filter { !remainingOnly || !doneOnRoute($0) }.map { RouteStop.retailer($0) }
         if !list.isEmpty, let e = endPoint {
             list.append(.point(e, state.route.end == "home" ? "Home" : "Back to start"))
         }
@@ -360,7 +379,7 @@ final class Store: ObservableObject {
         return "web"
     }
 
-    /// Google Maps link for the stops not yet done today.
+    /// Google Maps link for the stops not yet done.
     func routeURL() -> URL? {
         let seq = routeSequence(remainingOnly: true)
         guard !seq.isEmpty else { return nil }

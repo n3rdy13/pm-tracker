@@ -122,6 +122,20 @@ func computeStatus(_ r: Retailer, today: String, soonDays: Int) -> StatusInfo {
     return StatusInfo(status: status, last: last, due: due, daysToDue: days)
 }
 
+// MARK: - Finished route stops
+
+/// The day the route was built. A visit on or after it finishes that stop, so a stop done
+/// yesterday on a two-day route stays done. Routes with no build date only count today's visits.
+func routeStartDay(_ route: RouteState, today: String) -> String {
+    guard let built = ISO.date(route.builtAt) else { return today }
+    return min(Day.string(built), today)
+}
+
+func visited(_ r: Retailer, since day: String) -> Bool {
+    guard let last = r.lastVisit else { return false }
+    return last >= day
+}
+
 // MARK: - Distance
 
 func haversineMi(_ a: Coord, _ b: Coord) -> Double {

@@ -14,6 +14,7 @@ struct PMTrackerApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         store.scheduleReminders()
+                        store.updateWidget()
                         if store.settings.autoLocate && store.hasData {
                             Task { await store.locate(fresh: false, quiet: true) }
                         }

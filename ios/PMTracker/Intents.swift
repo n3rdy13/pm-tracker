@@ -278,9 +278,9 @@ struct ResumeRouteIntent: AppIntent {
         guard !stops.isEmpty else {
             throw PMIntentError.message("You don't have a route right now. Say \"Start a PM route in PM Tracker\" to make one.")
         }
-        let left = stops.filter { !store.doneToday($0) }
+        let left = stops.filter { !store.doneOnRoute($0) }
         guard !left.isEmpty, let url = store.routeURL() else {
-            throw PMIntentError.message("Every stop on your route is done for today.")
+            throw PMIntentError.message("Every stop on your route is done.")
         }
         let msg = "\(left.count) stop\(left.count == 1 ? "" : "s") left. Next up: \(left[0].name)."
         return .result(opensIntent: OpenURLIntent(url), dialog: "\(msg)")

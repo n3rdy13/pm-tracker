@@ -1,4 +1,4 @@
-// Logic checks run on the build machine: swiftc PMTracker/Models.swift PMTracker/Logic.swift Tests/main.swift
+// Logic checks run on the build machine: swiftc PMTracker/Models.swift PMTracker/Logic.swift Shared/WidgetSnapshot.swift Tests/main.swift
 import Foundation
 
 var failures = 0
@@ -144,6 +144,35 @@ do {
     check(decoded.lookup == nil && decoded.state.retailers.isEmpty, "bad Shortcut data doesn't block a restore")
 } catch {
     check(false, "backup with lookup: \(error)")
+}
+
+// 9. Next stop for the widget.
+do {
+    var st = AppState()
+    func add(_ id: String, _ dates: [String]) {
+        var x = Retailer(id: id, name: "S" + id, address: "", city: "", tab: "")
+        x.visits = dates.map { Visit(date: $0, note: "") }
+        st.retailers[id] = x
+    }
+    let t = "2026-12-31"
+    func now() -> WidgetSnapshot { WidgetSnapshot(state: st, today: t) }
+    check(now().content(on: t) == .noRoute, "widget: no route")
+    add("1", ["2026-12-30"]); add("2", ["2026-06-30"]); add("3", [])
+    st.route.stops = ["1", "2", "3"]
+    st.route.builtAt = ISO8601DateFormatter().string(from: Day.date("2026-12-30")!)
+    check(now().next?.name == "S2", "widget: a stop done yesterday on this route stays done")
+    check(now().content(on: "2026-12-30") == .stop(now().next!, .due), "widget: due on the due date")
+    check(now().content(on: t) == .stop(now().next!, .overdue), "widget: overdue the day after")
+    check(now().changes(after: Day.date("2026-12-29")!).map { Day.string($0) } == ["2026-12-31"], "widget: flips to overdue at midnight")
+    add("2", ["2026-12-31"])
+    check(now().next?.name == "S3" && now().content(on: t) == .stop(now().next!, .due), "widget: never visited shows due")
+    add("3", ["2026-12-31"])
+    check(now().content(on: t) == .routeDone(stops: 3), "widget: route finished")
+    add("4", ["2026-10-01"]); st.route.stops = ["4"]
+    check(now().content(on: t) == .stop(now().next!, .done), "widget: visited before the route and not due yet shows done")
+    st.route.builtAt = nil
+    st.route.stops = ["1"]
+    check(now().next?.name == "S1", "widget: no build date counts only today's visits")
 }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

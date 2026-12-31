@@ -25,7 +25,7 @@ Say "Hey Siri," then:
 | "Mark this store done in PM Tracker" | Marks the closest store done today. Asks first if you're more than ~1,000 ft away or its location is approximate; saves your spot as its location in that case |
 | "Mark a retailer done in PM Tracker" | Asks for the retailer number, confirms the store, marks it done |
 | "Start a PM route in PM Tracker" | Asks how many stops (1–9), picks the closest stores that need PM (overdue first), orders them and starts Google Maps |
-| "Resume my route in PM Tracker" | Reopens Google Maps with the stops not yet done today |
+| "Resume my route in PM Tracker" | Reopens Google Maps with the stops not yet done |
 | "PM status in PM Tracker" | Overdue / never visited / due soon / current counts |
 
 Siri needs the app name in each phrase. For shorter phrases, make a shortcut in the Shortcuts app (e.g. named "PMs near me") that runs the PM Tracker action.
@@ -35,3 +35,9 @@ Siri needs the app name in each phrase. For shorter phrases, make a shortcut in 
 - If "Google Maps app" doesn't open with all stops, switch **More › Open routes in** to "Google Maps link".
 - Importing PM report spreadsheets (.xlsx) isn't in the native app. Add new stores with **+**, or import a retailer list JSON.
 - Data stays on the phone. Back up now and then (**More › Back up now**).
+
+## Next PM Stop widget
+- Shows the first stop on your route you haven't visited since the route was built: name, DUE / OVERDUE / DONE, and last PM date. Small size, for the Home Screen, StandBy and CarPlay (iOS 26 or later): iPhone Settings → General → CarPlay → your car.
+- The app copies only the next stop's name and dates to the App Group `group.junweifu.top` under `pm.nextStop`. Every shared key must start with `pm.`, because other apps use the same group. The saved PM data stays in the app's own file.
+- When signing, keep extensions/plugins, and keep the widget's bundle ID starting with the app's.
+- Pushes to the `carplay-widget` branch publish to the `ios-widget-test` release, not `ios-latest`.

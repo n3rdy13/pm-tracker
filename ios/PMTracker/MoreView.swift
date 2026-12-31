@@ -16,6 +16,7 @@ struct MoreView: View {
         NavigationStack {
             Form {
                 siriSection
+                widgetSection
                 dataSection
                 remindersSection
                 settingsSection
@@ -70,6 +71,19 @@ struct MoreView: View {
     }
 
     // MARK: Data
+
+    private var widgetSection: some View {
+        Section {
+            LabeledContent("Widget data") {
+                Text(SharedGroup.isAvailable ? "OK" : "No access")
+                    .foregroundStyle(SharedGroup.isAvailable ? .green : .red)
+            }
+        } header: {
+            Text("Widget")
+        } footer: {
+            Text("The Next PM Stop widget shows the next unfinished stop on your route. For the car, add it in iPhone Settings → General → CarPlay → your car.")
+        }
+    }
 
     private var dataSection: some View {
         let all = store.state.retailers.values

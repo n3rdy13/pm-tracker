@@ -6,14 +6,22 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.0.2"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "2.1.0"
+    CURRENT_PROJECT_VERSION: "4"
 targets:
   PMTracker:
     type: application
     platform: iOS
     sources:
       - path: PMTracker
+      - path: Shared
+    dependencies:
+      - target: PMTrackerWidget
+    # The signing profile supplies these on the phone; this file is for simulator tests.
+    entitlements:
+      path: Generated/PMTracker.entitlements
+      properties: &entitlements
+        com.apple.security.application-groups: [group.junweifu.top]
     info:
       path: PMTracker/Info.plist
       properties:
@@ -39,4 +47,43 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: NO
-    scheme: {}
+    scheme:
+      testTargets: [PMTrackerTests]
+  PMTrackerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PMTrackerWidget
+        excludes: [Info.plist]
+      - path: Shared
+      - path: PMTracker/Logic.swift
+      - path: PMTracker/Models.swift
+    info:
+      path: PMTrackerWidget/Info.plist
+      properties:
+        CFBundleDisplayName: PM Tracker
+        # An extension's version numbers must match the app's.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Generated/PMTrackerWidget.entitlements
+      properties: *entitlements
+    settings:
+      base:
+        # Must start with the app's bundle ID.
+        PRODUCT_BUNDLE_IDENTIFIER: com.jamesw.pmtracker.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: NO
+  PMTrackerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppTests]
+    dependencies:
+      - target: PMTracker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jamesw.pmtracker.tests
+        GENERATE_INFOPLIST_FILE: YES

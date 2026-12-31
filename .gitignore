@@ -8,3 +8,6 @@ node_modules/
 ios/*.xcodeproj/
 ios/build/
 ios/PMTracker/Info.plist
+ios/build-sim/
+ios/Generated/
+ios/PMTrackerWidget/Info.plist
